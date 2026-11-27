@@ -44,6 +44,10 @@ type Options struct {
 	FilePerm os.FileMode `mapstructure:"-"`
 	DirPerm  os.FileMode `mapstructure:"-"`
 
+	// AdoptExistingSpaceRoots uses the directory of a new space as its root when it exists
+	// already, e.g. a Unix home, instead of failing, and assimilates its content.
+	AdoptExistingSpaceRoots bool `mapstructure:"adopt_existing_space_roots"`
+
 	ScanDebounceDelay time.Duration `mapstructure:"scan_debounce_delay"`
 
 	// Allows generating revisions from changes done to the local storage.
