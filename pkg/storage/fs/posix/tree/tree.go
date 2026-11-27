@@ -400,7 +400,7 @@ func (t *Tree) TouchFile(ctx context.Context, n *node.Node, markprocessing bool,
 
 	n.SetType(provider.ResourceType_RESOURCE_TYPE_FILE)
 
-	if err := os.MkdirAll(filepath.Dir(nodePath), 0700); err != nil {
+	if err := os.MkdirAll(filepath.Dir(nodePath), t.options.DirPerm); err != nil {
 		return errors.Wrap(err, "posixfs: error creating node")
 	}
 	fi, err := t.createFileNode(n, nodePath)
@@ -893,7 +893,7 @@ func (t *Tree) InitNewNode(ctx context.Context, n *node.Node, fsize uint64) (met
 	nodePath := filepath.Join(n.ParentPath(), n.Name)
 
 	// create folder structure (if needed)
-	if err := os.MkdirAll(filepath.Dir(nodePath), 0700); err != nil {
+	if err := os.MkdirAll(filepath.Dir(nodePath), t.options.DirPerm); err != nil {
 		return nil, err
 	}
 
@@ -949,7 +949,7 @@ func (t *Tree) createFileNode(n *node.Node, nodePath string) (os.FileInfo, error
 		return nil, err
 	}
 	tmpPath := filepath.Join(tmpDir, ".new-"+n.ID)
-	h, err := os.OpenFile(tmpPath, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
+	h, err := os.OpenFile(tmpPath, os.O_CREATE|os.O_EXCL|os.O_WRONLY, t.options.FilePerm)
 	if err != nil {
 		return nil, err
 	}
@@ -977,6 +977,10 @@ func (t *Tree) createFileNode(n *node.Node, nodePath string) (os.FileInfo, error
 		if err := xattr.FSet(h, k, []byte(v)); err != nil {
 			return nil, err
 		}
+	}
+
+	if err := blobstore.InheritGroup(tmpPath, filepath.Dir(nodePath)); err != nil {
+		return nil, err
 	}
 
 	if err := os.Link(tmpPath, nodePath); err != nil {
@@ -1022,7 +1026,7 @@ func (t *Tree) createDirNode(ctx context.Context, n *node.Node) (err error) {
 		_ = unlock()
 	}()
 
-	if err := os.MkdirAll(path, 0700); err != nil {
+	if err := os.MkdirAll(path, t.options.DirPerm); err != nil {
 		return errors.Wrap(err, "posixfs: error creating node")
 	}
 

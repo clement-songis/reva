@@ -45,16 +45,34 @@ const (
 // Blobstore provides an interface to an filesystem based blobstore
 type Blobstore struct {
 	root string
+	// filePerm is the mode uploaded files get, the umask applied already
+	filePerm os.FileMode
 
 	canUseRenameForUpload bool
 }
 
+// Option configures a Blobstore
+type Option func(*Blobstore)
+
+// WithFileMode sets the permission bits of uploaded files. The process umask applies, as it
+// does for the files the driver creates with open(2). Defaults to 0600.
+func WithFileMode(perm os.FileMode) Option {
+	return func(bs *Blobstore) {
+		bs.filePerm = perm &^ processUmask()
+	}
+}
+
 // New returns a new Blobstore
-func New(root string) (*Blobstore, error) {
-	return &Blobstore{
+func New(root string, opts ...Option) (*Blobstore, error) {
+	bs := &Blobstore{
 		root:                  root,
+		filePerm:              0600,
 		canUseRenameForUpload: true, // let's assume the upload area is on the same device as the blobstore root by default
-	}, nil
+	}
+	for _, opt := range opts {
+		opt(bs)
+	}
+	return bs, nil
 }
 
 // Upload is responsible for transferring data from a source file (upload) to its final location;
@@ -139,6 +157,14 @@ func (bs *Blobstore) Upload(n *node.Node, source, copyTarget string) error {
 			mtime = &nodeMtime
 		}
 
+	}
+
+	// the upload was created elsewhere, with a mode and group of its own
+	if err := os.Chmod(tempName, bs.filePerm); err != nil {
+		return fmt.Errorf("failed to set the mode of temp file '%s' - %v", tempName, err)
+	}
+	if err := InheritGroup(tempName, filepath.Dir(n.InternalPath())); err != nil {
+		return fmt.Errorf("failed to set the group of temp file '%s' - %v", tempName, err)
 	}
 
 	// etags rely on the id and the mtime, so we need to ensure the mtime is set correctly
