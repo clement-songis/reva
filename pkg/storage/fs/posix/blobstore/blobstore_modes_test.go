@@ -82,4 +82,17 @@ var _ = Describe("Blobstore modes", func() {
 		fi := upload(bs, "group.bin")
 		Expect(fi.Sys().(*syscall.Stat_t).Gid).To(BeEquivalentTo(gid))
 	})
+
+	It("hands uploads over to the owner of the space root with space owners", func() {
+		spaceRoot := filepath.Join(env.Root, "users", env.Owner.Username)
+		if err := os.Lchown(spaceRoot, 4242, 4242); err != nil {
+			Skip("the process cannot give files to other uids: " + err.Error())
+		}
+
+		bs, err := posixblobstore.New(env.Root, posixblobstore.WithSpaceOwners(true))
+		Expect(err).ToNot(HaveOccurred())
+		st := upload(bs, "owned.bin").Sys().(*syscall.Stat_t)
+		Expect(st.Uid).To(BeEquivalentTo(4242))
+		Expect(st.Gid).To(BeEquivalentTo(4242))
+	})
 })

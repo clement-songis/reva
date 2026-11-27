@@ -73,10 +73,10 @@ const (
 // SpaceRootCreator is implemented by trees that create the root directories of new spaces
 // themselves, instead of the empty directory CreateStorageSpace creates by default.
 type SpaceRootCreator interface {
-	// CreateSpaceRoot creates the root directory of a new space at path, and returns an
-	// error of type errtypes.AlreadyExists if it cannot have that path. The function it
-	// returns, if any, is called once the space root has its metadata.
-	CreateSpaceRoot(ctx context.Context, path string) (func(), error)
+	// CreateSpaceRoot creates the root directory of a new space of the given owner at path,
+	// and returns an error of type errtypes.AlreadyExists if it cannot have that path. The
+	// function it returns, if any, is called once the space root has its metadata.
+	CreateSpaceRoot(ctx context.Context, path string, owner *userv1beta1.User) (func(), error)
 }
 
 // CreateStorageSpace creates a storage space
@@ -140,7 +140,11 @@ func (fs *Decomposedfs) CreateStorageSpace(ctx context.Context, req *provider.Cr
 
 	var rootCreated func()
 	if hasRootCreator {
-		if rootCreated, err = rootCreator.CreateSpaceRoot(ctx, rootPath); err != nil {
+		owner := req.GetOwner()
+		if owner == nil && req.Type == _spaceTypePersonal {
+			owner = u
+		}
+		if rootCreated, err = rootCreator.CreateSpaceRoot(ctx, rootPath, owner); err != nil {
 			return nil, err
 		}
 	} else {

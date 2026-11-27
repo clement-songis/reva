@@ -31,7 +31,7 @@ var _ = Describe("Space roots", func() {
 
 	It("creates a new space root", func() {
 		path := newPath()
-		done, err := non_watching_env.Tree.CreateSpaceRoot(non_watching_env.Ctx, path)
+		done, err := non_watching_env.Tree.CreateSpaceRoot(non_watching_env.Ctx, path, nil)
 		Expect(err).ToNot(HaveOccurred())
 		Expect(done).To(BeNil())
 		Expect(path).To(BeADirectory())
@@ -40,7 +40,7 @@ var _ = Describe("Space roots", func() {
 	It("refuses an existing directory by default", func() {
 		path := newPath()
 		Expect(os.Mkdir(path, 0o700)).To(Succeed())
-		_, err := non_watching_env.Tree.CreateSpaceRoot(non_watching_env.Ctx, path)
+		_, err := non_watching_env.Tree.CreateSpaceRoot(non_watching_env.Ctx, path, nil)
 		Expect(err).To(BeAssignableToTypeOf(errtypes.AlreadyExists("")))
 	})
 
@@ -52,21 +52,21 @@ var _ = Describe("Space roots", func() {
 		It("adopts an existing directory", func() {
 			path := newPath()
 			Expect(os.Mkdir(path, 0o700)).To(Succeed())
-			done, err := non_watching_env.Tree.CreateSpaceRoot(non_watching_env.Ctx, path)
+			done, err := non_watching_env.Tree.CreateSpaceRoot(non_watching_env.Ctx, path, nil)
 			Expect(err).ToNot(HaveOccurred())
 			Expect(done).ToNot(BeNil())
 		})
 
 		It("refuses a directory that is a space root already", func() {
 			_, err := non_watching_env.Tree.CreateSpaceRoot(non_watching_env.Ctx,
-				filepath.Join(personalRoot, non_watching_env.Owner.Username))
+				filepath.Join(personalRoot, non_watching_env.Owner.Username), nil)
 			Expect(err).To(BeAssignableToTypeOf(errtypes.AlreadyExists("")))
 		})
 
 		It("refuses a file", func() {
 			path := newPath()
 			Expect(os.WriteFile(path, nil, 0o600)).To(Succeed())
-			_, err := non_watching_env.Tree.CreateSpaceRoot(non_watching_env.Ctx, path)
+			_, err := non_watching_env.Tree.CreateSpaceRoot(non_watching_env.Ctx, path, nil)
 			Expect(err).To(BeAssignableToTypeOf(errtypes.AlreadyExists("")))
 		})
 	})
