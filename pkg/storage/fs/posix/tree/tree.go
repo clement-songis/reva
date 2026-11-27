@@ -400,7 +400,7 @@ func (t *Tree) TouchFile(ctx context.Context, n *node.Node, markprocessing bool,
 
 	n.SetType(provider.ResourceType_RESOURCE_TYPE_FILE)
 
-	if err := os.MkdirAll(filepath.Dir(nodePath), t.options.DirPerm); err != nil {
+	if err := t.mkdirAll(filepath.Dir(nodePath), n.SpaceID); err != nil {
 		return errors.Wrap(err, "posixfs: error creating node")
 	}
 	fi, err := t.createFileNode(n, nodePath)
@@ -893,7 +893,7 @@ func (t *Tree) InitNewNode(ctx context.Context, n *node.Node, fsize uint64) (met
 	nodePath := filepath.Join(n.ParentPath(), n.Name)
 
 	// create folder structure (if needed)
-	if err := os.MkdirAll(filepath.Dir(nodePath), t.options.DirPerm); err != nil {
+	if err := t.mkdirAll(filepath.Dir(nodePath), n.SpaceID); err != nil {
 		return nil, err
 	}
 
@@ -979,7 +979,7 @@ func (t *Tree) createFileNode(n *node.Node, nodePath string) (os.FileInfo, error
 		}
 	}
 
-	if err := blobstore.InheritGroup(tmpPath, filepath.Dir(nodePath)); err != nil {
+	if err := blobstore.SetNewOwner(tmpPath, filepath.Dir(nodePath), t.ownerRoot(n.SpaceID)); err != nil {
 		return nil, err
 	}
 
@@ -991,6 +991,49 @@ func (t *Tree) createFileNode(n *node.Node, nodePath string) (os.FileInfo, error
 		return nil, err
 	}
 	return fi, nil
+}
+
+// ownerRoot returns the root of the space whose owner new items get with use_space_owners,
+// "" without it.
+func (t *Tree) ownerRoot(spaceID string) string {
+	if !t.options.UseSpaceOwners {
+		return ""
+	}
+	return t.lookup.InternalPath(spaceID, spaceID)
+}
+
+// mkdirAll creates path and its missing parents with the configured mode, and with
+// use_space_owners hands them over to the space owner, the topmost one first.
+func (t *Tree) mkdirAll(path, spaceID string) error {
+	spaceRoot := t.ownerRoot(spaceID)
+	if spaceRoot == "" {
+		return os.MkdirAll(path, t.options.DirPerm)
+	}
+	var missing []string
+	for dir := path; ; dir = filepath.Dir(dir) {
+		if _, err := os.Lstat(dir); err == nil {
+			break
+		} else if !os.IsNotExist(err) {
+			return err
+		}
+		missing = append(missing, dir)
+		if dir == spaceRoot || filepath.Dir(dir) == dir {
+			break
+		}
+	}
+	if err := os.MkdirAll(path, t.options.DirPerm); err != nil {
+		return err
+	}
+	for i := len(missing) - 1; i >= 0; i-- {
+		if err := blobstore.SetNewOwner(missing[i], filepath.Dir(missing[i]), spaceRoot); err != nil {
+			// no directory is left to the service account, the deepest ones go first
+			for _, dir := range missing {
+				_ = os.Remove(dir)
+			}
+			return err
+		}
+	}
+	return nil
 }
 
 // releaseNewNodeLock releases the lock of a node InitNewNode failed to create.
@@ -1026,7 +1069,7 @@ func (t *Tree) createDirNode(ctx context.Context, n *node.Node) (err error) {
 		_ = unlock()
 	}()
 
-	if err := os.MkdirAll(path, t.options.DirPerm); err != nil {
+	if err := t.mkdirAll(path, n.SpaceID); err != nil {
 		return errors.Wrap(err, "posixfs: error creating node")
 	}
 

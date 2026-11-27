@@ -47,6 +47,8 @@ type Blobstore struct {
 	root string
 	// filePerm is the mode uploaded files get, the umask applied already
 	filePerm os.FileMode
+	// spaceOwners hands uploads over to the owner of the space root
+	spaceOwners bool
 
 	canUseRenameForUpload bool
 }
@@ -59,6 +61,14 @@ type Option func(*Blobstore)
 func WithFileMode(perm os.FileMode) Option {
 	return func(bs *Blobstore) {
 		bs.filePerm = perm &^ processUmask()
+	}
+}
+
+// WithSpaceOwners hands uploaded files over to the owner of their space root, see
+// SetNewOwner.
+func WithSpaceOwners(enabled bool) Option {
+	return func(bs *Blobstore) {
+		bs.spaceOwners = enabled
 	}
 }
 
@@ -159,12 +169,9 @@ func (bs *Blobstore) Upload(n *node.Node, source, copyTarget string) error {
 
 	}
 
-	// the upload was created elsewhere, with a mode and group of its own
+	// the upload was created elsewhere, with a mode of its own
 	if err := os.Chmod(tempName, bs.filePerm); err != nil {
 		return fmt.Errorf("failed to set the mode of temp file '%s' - %v", tempName, err)
-	}
-	if err := InheritGroup(tempName, filepath.Dir(n.InternalPath())); err != nil {
-		return fmt.Errorf("failed to set the group of temp file '%s' - %v", tempName, err)
 	}
 
 	// etags rely on the id and the mtime, so we need to ensure the mtime is set correctly
@@ -184,6 +191,15 @@ func (bs *Blobstore) Upload(n *node.Node, source, copyTarget string) error {
 		defer func() {
 			_ = blobFile.Close()
 		}()
+	}
+
+	// last, the driver may have no access to the file any more once it is handed over
+	spaceRoot := ""
+	if bs.spaceOwners {
+		spaceRoot = n.SpaceRoot.InternalPath()
+	}
+	if err := SetNewOwner(tempName, filepath.Dir(n.InternalPath()), spaceRoot); err != nil {
+		return fmt.Errorf("failed to set the owner of temp file '%s' - %v", tempName, err)
 	}
 
 	// atomically move the file to its final location,

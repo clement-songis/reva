@@ -70,6 +70,15 @@ const (
 	quotaUnrestricted = 0
 )
 
+// SpaceRootCreator is implemented by trees that create the root directories of new spaces
+// themselves, instead of the empty directory CreateStorageSpace creates by default.
+type SpaceRootCreator interface {
+	// CreateSpaceRoot creates the root directory of a new space of the given owner at path,
+	// and returns an error of type errtypes.AlreadyExists if it cannot have that path. The
+	// function it returns, if any, is called once the space root has its metadata.
+	CreateSpaceRoot(ctx context.Context, path string, owner *userv1beta1.User) (func(), error)
+}
+
 // CreateStorageSpace creates a storage space
 func (fs *Decomposedfs) CreateStorageSpace(ctx context.Context, req *provider.CreateStorageSpaceRequest) (*provider.CreateStorageSpaceResponse, error) {
 	ctx = storageprovider.WithSpaceType(ctx, "")
@@ -96,7 +105,8 @@ func (fs *Decomposedfs) CreateStorageSpace(ctx context.Context, req *provider.Cr
 			rootPath = filepath.Join(fs.o.Root, templates.WithSpacePropertiesAndUser(u, req.Type, req.Name, spaceID, fs.o.GeneralSpacePathTemplate))
 		}
 	}
-	if rootPath != "" {
+	rootCreator, hasRootCreator := fs.tp.(SpaceRootCreator)
+	if rootPath != "" && !hasRootCreator {
 		if _, err := os.Stat(rootPath); err == nil {
 			return nil, errtypes.AlreadyExists("decomposedfs: spaces: space already exists")
 		}
@@ -128,18 +138,29 @@ func (fs *Decomposedfs) CreateStorageSpace(ctx context.Context, req *provider.Cr
 		rootPath = root.InternalPath()
 	}
 
-	// set 755 permissions for the base dir
-	if err := os.MkdirAll(filepath.Dir(rootPath), 0755); err != nil {
-		return nil, errors.Wrap(err, fmt.Sprintf("Decomposedfs: error creating spaces base dir %s", filepath.Dir(rootPath)))
-	}
-
-	// 770 permissions for the space
-	if err := os.Mkdir(rootPath, 0770); err != nil {
-		if os.IsExist(err) {
-			// Someone has created the space in the meantime. Abort.
-			return nil, errtypes.AlreadyExists(spaceID)
+	var rootCreated func()
+	if hasRootCreator {
+		owner := req.GetOwner()
+		if owner == nil && req.Type == _spaceTypePersonal {
+			owner = u
 		}
-		return nil, errors.Wrap(err, fmt.Sprintf("Decomposedfs: error creating space %s", rootPath))
+		if rootCreated, err = rootCreator.CreateSpaceRoot(ctx, rootPath, owner); err != nil {
+			return nil, err
+		}
+	} else {
+		// set 755 permissions for the base dir
+		if err := os.MkdirAll(filepath.Dir(rootPath), 0755); err != nil {
+			return nil, errors.Wrap(err, fmt.Sprintf("Decomposedfs: error creating spaces base dir %s", filepath.Dir(rootPath)))
+		}
+
+		// 770 permissions for the space
+		if err := os.Mkdir(rootPath, 0770); err != nil {
+			if os.IsExist(err) {
+				// Someone has created the space in the meantime. Abort.
+				return nil, errtypes.AlreadyExists(spaceID)
+			}
+			return nil, errors.Wrap(err, fmt.Sprintf("Decomposedfs: error creating space %s", rootPath))
+		}
 	}
 
 	// Store id in cache
@@ -216,6 +237,10 @@ func (fs *Decomposedfs) CreateStorageSpace(ctx context.Context, req *provider.Cr
 	}, req.Type, root.GetID(), root.GetID())
 	if err != nil {
 		return nil, err
+	}
+
+	if rootCreated != nil {
+		rootCreated()
 	}
 
 	ctx = storageprovider.WithSpaceType(ctx, req.Type)
