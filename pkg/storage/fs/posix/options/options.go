@@ -31,6 +31,10 @@ type Options struct {
 
 	UseSpaceGroups bool `mapstructure:"use_space_groups"`
 
+	// AdoptExistingSpaceRoots uses the directory of a new space as its root when it exists
+	// already, e.g. a Unix home, instead of failing, and assimilates its content.
+	AdoptExistingSpaceRoots bool `mapstructure:"adopt_existing_space_roots"`
+
 	ScanDebounceDelay time.Duration `mapstructure:"scan_debounce_delay"`
 
 	// Allows generating revisions from changes done to the local storage.
