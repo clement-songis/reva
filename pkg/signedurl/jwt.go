@@ -108,7 +108,11 @@ func (j *JWTSignedURL) Verify(signedURL string) (string, error) {
 	query.Del(j.queryParam)
 	u.RawQuery = query.Encode()
 
-	if c.TargetURL != u.String() {
+	// Compare the decoded path: clients re-encode it their own way, e.g. a
+	// browser sends "(" and "$" where url.PathEscape signed "%28" and "%24".
+	target, err := url.Parse(c.TargetURL)
+	if err != nil || target.Scheme != u.Scheme || target.Host != u.Host ||
+		target.Path != u.Path || target.Query().Encode() != u.RawQuery {
 		return "", NewSignatureVerificationError(errors.New("url mismatch"))
 	}
 
