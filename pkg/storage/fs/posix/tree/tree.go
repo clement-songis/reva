@@ -251,6 +251,10 @@ func (t *Tree) warmupSpaceRootCache(options *options.Options) error {
 			t.log.Error().Err(err).Str("path", path).Msg("could not identify space root path")
 			continue
 		}
+		if spaceID == "" {
+			// not a space yet, e.g. a home created before its owner's first login
+			continue
+		}
 		err = t.idCache.Set(context.TODO(), spaceID, spaceID, path)
 		if err != nil {
 			return errors.Wrap(err, "could not cache space root path")
