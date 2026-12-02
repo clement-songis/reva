@@ -280,7 +280,7 @@ func (tp *Tree) RestoreRevision(ctx context.Context, srcNode, targetNode metadat
 	}
 	defer rf.Close()
 
-	wf, err := os.OpenFile(target, os.O_CREATE|os.O_WRONLY, 0600)
+	wf, err := os.OpenFile(target, os.O_CREATE|os.O_WRONLY, tp.options.FilePerm)
 	if err != nil {
 		return err
 	}

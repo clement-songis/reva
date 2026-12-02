@@ -19,6 +19,9 @@
 package options
 
 import (
+	"fmt"
+	"os"
+	"strconv"
 	"time"
 
 	"github.com/go-viper/mapstructure/v2"
@@ -30,6 +33,25 @@ type Options struct {
 	decomposedoptions.Options
 
 	UseSpaceGroups bool `mapstructure:"use_space_groups"`
+
+	// FileMode and DirMode are the octal permission bits files and directories are created
+	// with in the spaces, e.g. "0640" and "0750". The process umask and default ACLs apply
+	// on top, as for any open(2) and mkdir(2): "0666" and "0777" leave it all to them.
+	// Internal data (metadata, locks, revisions, upload staging) stays private to the driver.
+	FileMode string `mapstructure:"file_mode"`
+	DirMode  string `mapstructure:"dir_mode"`
+	// FilePerm and DirPerm are FileMode and DirMode parsed by New.
+	FilePerm os.FileMode `mapstructure:"-"`
+	DirPerm  os.FileMode `mapstructure:"-"`
+
+	// UseSpaceOwners hands the items the driver creates in a space over to the owner of the
+	// space root directory, and new personal space roots over to the uid_number and
+	// gid_number of their owner. Needs CAP_CHOWN, see OWNERSHIP.md.
+	UseSpaceOwners bool `mapstructure:"use_space_owners"`
+
+	// AdoptExistingSpaceRoots uses the directory of a new space as its root when it exists
+	// already, e.g. a Unix home, instead of failing, and assimilates its content.
+	AdoptExistingSpaceRoots bool `mapstructure:"adopt_existing_space_roots"`
 
 	ScanDebounceDelay time.Duration `mapstructure:"scan_debounce_delay"`
 
@@ -76,6 +98,12 @@ func New(m map[string]interface{}) (*Options, error) {
 	if _, ok := m["scan_debounce_delay"]; !ok {
 		m["scan_debounce_delay"] = 10 * time.Millisecond
 	}
+	if v, ok := m["file_mode"]; !ok || v == "" {
+		m["file_mode"] = "0600"
+	}
+	if v, ok := m["dir_mode"]; !ok || v == "" {
+		m["dir_mode"] = "0700"
+	}
 	if _, ok := m["inotify_stats_frequency"]; !ok {
 		m["inotify_stats_frequency"] = 5 * time.Minute
 	}
@@ -86,6 +114,14 @@ func New(m map[string]interface{}) (*Options, error) {
 		return nil, err
 	}
 
+	var err error
+	if o.FilePerm, err = parsePerm("file_mode", o.FileMode); err != nil {
+		return nil, err
+	}
+	if o.DirPerm, err = parsePerm("dir_mode", o.DirMode); err != nil {
+		return nil, err
+	}
+
 	do, err := decomposedoptions.New(m)
 	if err != nil {
 		return nil, err
@@ -93,4 +129,18 @@ func New(m map[string]interface{}) (*Options, error) {
 	o.Options = *do
 
 	return o, nil
+}
+
+// parsePerm parses an octal permission string. Only the permission bits are accepted: the
+// kernel ignores setuid, setgid and sticky in open(2) and mkdir(2), and a new directory
+// inherits setgid from its parent anyway.
+func parsePerm(name, value string) (os.FileMode, error) {
+	perm, err := strconv.ParseUint(value, 8, 32)
+	if err != nil {
+		return 0, fmt.Errorf("invalid %s %q: not an octal mode", name, value)
+	}
+	if perm&^0o777 != 0 {
+		return 0, fmt.Errorf("invalid %s %q: only the permission bits 0777 are allowed", name, value)
+	}
+	return os.FileMode(perm), nil
 }

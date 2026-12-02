@@ -177,7 +177,7 @@ func New(o *options.Options, stream events.Stream, cache, historyCache *idcache.
 		return nil, err
 	}
 
-	bs, err := blobstore.New(o.Root)
+	bs, err := blobstore.New(o.Root, blobstore.WithFileMode(o.FilePerm), blobstore.WithSpaceOwners(o.UseSpaceOwners))
 	if err != nil {
 		return nil, err
 	}
