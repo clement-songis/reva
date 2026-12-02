@@ -480,7 +480,7 @@ func (lu *Lookup) GenerateSpaceID(spaceType string, owner *user.User) (string, e
 
 		// do we already know about this space?
 		spaceID, _, err := lu.IDsForPath(context.TODO(), path)
-		if err != nil {
+		if err != nil || spaceID == "" {
 			// check if the space exists on disk incl. attributes
 			spaceID, _, _, _, err := lu.metadataBackend.IdentifyPath(context.TODO(), path)
 			if err != nil {
@@ -491,7 +491,8 @@ func (lu *Lookup) GenerateSpaceID(spaceType string, owner *user.User) (string, e
 				}
 			}
 			if len(spaceID) == 0 {
-				return "", errtypes.InternalError("encountered empty space id on disk")
+				// an existing directory that is no space yet, see adopt_existing_space_roots
+				return uuid.New().String(), nil
 			}
 			return spaceID, nil
 		}
